@@ -19,6 +19,7 @@ Each part is installed separately; **Needs** says what it cannot work without. M
 - **Recipe websites:** results from your [SearXNG](https://docs.searxng.org/) instance. Home Assistant opens each result and reads its schema.org `Recipe` data, so the rating, number of ratings and cooking time are shown when the site publishes them. Pages with a recipe come first, most rated on top; pages without one are marked because Mealie will likely fail to import them. Search position is **not** a view count.
 - **YouTube:** videos sorted by actual YouTube view counts, with likes when available. Video import may require Mealie's AI import feature and is not guaranteed to work with every video.
 - **Add to Mealie:** sends the selected URL to Mealie's `POST /api/recipes/create/url` API. The source must be supported by Mealie's scraper; Mealie's error message is shown when it is not. After the import, the ingredients are run through Mealie's ingredient parser (AI when OpenAI is configured in Mealie, otherwise the built-in parser) and linked to your existing foods and units; lines whose food is not in Mealie stay as text.
+- **Already in Mealie:** a result whose address is already the source of a recipe in Mealie gets an **В Mealie** badge, and its button opens that recipe instead of importing it a second time. Addresses are compared without `https://`, `www.`, tracking parameters such as `utm_…` or `fbclid`, and a trailing slash; for YouTube, by video. The list of Mealie's recipes is read during a search and kept for 10 minutes, and a recipe you just added is marked at once.
 
 Search is on demand. API keys and the Mealie token stay in Home Assistant's config entry and are not sent to the browser.
 
@@ -74,18 +75,30 @@ Imports through the add-on take a minute or two and use your OpenAI account.
 
 ### YouTube (optional)
 
-Enable YouTube Data API v3 in Google Cloud and enter an API key. YouTube search consumes API quota. The integration uses `search.list` and `videos.list` to retrieve the actual view counts.
+Enable YouTube Data API v3 in Google Cloud and enter an API key. YouTube search consumes API quota. The integration uses `search.list` and `videos.list` to retrieve the actual view counts. The same YouTube search within an hour is answered from memory and costs no quota; the last 50 searches are kept, until Home Assistant restarts.
 
 ## Releases
 
-`manifest.json` carries the version. Update it, then run **Actions → Release** with the matching version. The workflow creates a `vX.Y.Z` GitHub Release for the Marketplace (HACS). **Validate** runs HACS, hassfest, Python syntax and JavaScript syntax checks on pushes and pull requests.
+`manifest.json` carries the version. Update it, then run **Actions → Release** with the matching version. The workflow creates a `vX.Y.Z` GitHub Release for the Marketplace (HACS). **Validate** runs HACS, hassfest, Python syntax and JavaScript syntax checks and the tests on pushes and pull requests.
+
+## Development
+
+The tests need only Python 3.14; Home Assistant and aiohttp are replaced by small stand-ins:
+
+```bash
+for test in tests/test_*.py; do python3 "$test" || exit 1; done
+```
+
+`tests/test_discovery.py` covers how addresses are compared, the **В Mealie** marker, the YouTube memory and the diagnostics.
+
+**Settings → Devices & services → Mealie Discover → ⋮ → Download diagnostics** gives a file to attach to an issue: which sources are set up, how many Mealie recipes have a source address, how many YouTube searches are remembered and the last error reading Mealie's recipes. The Mealie token and the YouTube key are left out.
 
 ## Limitations
 
 - There is no universal view count for recipe websites. Ratings are only shown when the site publishes schema.org Recipe data.
 - Some websites block Mealie scraping; an import error leaves the source untouched.
 - Since Mealie 3.26, Mealie imports only from addresses on the public internet. A recipe site on your own network has to be allowed in Mealie's `HTTP_ALLOW_LIST` setting (host names or CIDRs).
-- No search provider credentials are bundled with this repository. YouTube search uses 100 units of the default 10,000 daily API quota per search.
+- No search provider credentials are bundled with this repository. YouTube search uses 100 units of the default 10,000 daily API quota per search; repeating a search within an hour uses none.
 - Tested structurally; live search/import requires the user's API keys and Mealie instance.
 
 ## License

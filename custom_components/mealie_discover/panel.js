@@ -133,6 +133,7 @@ class MealieDiscoverPanel extends HTMLElement {
         .badge.score.high { background:rgba(46,125,50,.9) }
         .badge.score.mid { background:rgba(230,126,0,.9) }
         .badge.duration { margin-left:auto; font-variant-numeric:tabular-nums }
+        .badge.known { background:var(--md-success) }
         .body { display:flex; flex-direction:column; gap:8px; padding:14px 16px 16px; flex:1 }
         .source { display:flex; align-items:center; gap:6px; color:var(--md-muted); font-size:13px; overflow:hidden; white-space:nowrap }
         .source img { width:16px; height:16px; border-radius:4px }
@@ -528,6 +529,7 @@ class MealieDiscoverPanel extends HTMLElement {
     if (recipe.views) badge("eye", compact.format(recipe.views));
     if (recipe.likes) badge("thumb", compact.format(recipe.likes));
     if (recipe.duration) badge("clock", this._duration(recipe.duration), "duration");
+    if (recipe.in_mealie) badge("check", "В Mealie", "known").title = "Тази рецепта вече е в Mealie.";
     media.append(badges);
     card.append(media);
 
@@ -563,6 +565,13 @@ class MealieDiscoverPanel extends HTMLElement {
     const video = recipe.provider === "youtube" && this._social;
     const add = this._importButton("Добави в Mealie", video ? "Обработва видеото…" : "Импортиране…",
       () => this._hass.callWS({ type: "mealie_discover/import", url: recipe.url }));
+    if (recipe.in_mealie) {
+      // Already imported from this address: the button opens it rather than
+      // importing a second copy.
+      add._result = recipe.in_mealie;
+      add.classList.add("done");
+      add.innerHTML = `${icon("check")}<span>Вече е в Mealie – отвори</span>`;
+    }
     const preview = element("a", "icon-btn", icon("open"));
     preview.href = recipe.url;
     preview.target = "_blank";
