@@ -28,6 +28,8 @@ _LOGGER = logging.getLogger(__name__)
 # Import is allowed only for URLs a search returned; keep enough for several tabs.
 _ALLOWED_LIMIT = 200
 _WEB_RESULTS = 12
+# Seconds Mealie gets to import a URL.
+_IMPORT_TIMEOUT = 300
 # Bytes read from a result page while looking for its schema.org Recipe.
 _PAGE_LIMIT = 2_000_000
 _PAGE_HEADERS = {
@@ -299,7 +301,9 @@ class RecipeDiscovery:
             self.allowed.pop(url, None)
             return result
         try:
-            async with asyncio.timeout(90):
+            # Mealie 3.32 and later can enrich every import with AI, and videos
+            # always go through AI, so an import can take minutes.
+            async with asyncio.timeout(_IMPORT_TIMEOUT):
                 async with self.session.post(
                     f"{self._mealie_url}/api/recipes/create/url",
                     json={"url": url},
@@ -308,7 +312,11 @@ class RecipeDiscovery:
                     if response.status >= 400:
                         raise DiscoveryError(await _import_error(response, provider))
                     slug = await response.json(content_type=None)
-        except (TimeoutError, ClientError, ValueError) as exc:
+        except TimeoutError as exc:
+            raise DiscoveryError(
+                "Mealie не завърши импорта за 5 минути. Рецептата може все пак да се появи в Mealie; провери там, преди да опиташ отново."
+            ) from exc
+        except (ClientError, ValueError) as exc:
             raise DiscoveryError("Mealie не отговори. Провери адреса на Mealie и връзката от Home Assistant.") from exc
         if not isinstance(slug, str) or not slug:
             raise DiscoveryError("Mealie не върна адрес на новата рецепта.")

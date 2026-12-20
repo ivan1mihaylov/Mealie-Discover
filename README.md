@@ -46,6 +46,8 @@ To change the URLs, token or keys later: Settings → Devices & services → Mea
 
 Create a long-lived API token in your Mealie user profile. Enter a URL reachable **from Home Assistant Core**, for example `http://<mealie-host>:9000`. If Mealie is a Home Assistant app/add-on, use its internal address and port if it exposes one; its sidebar ingress URL may not be suitable for direct API access. If Mealie runs as a Home Assistant add-on with a sidebar panel, “Open recipe” shows the new recipe inside Home Assistant through the add-on's ingress, with a button to open the Mealie panel; this needs an administrator account. Otherwise the link opens the configured URL in a browser tab, so use a URL your browser can reach. Avoid putting the token in the URL.
 
+Mealie 3.33 or later is recommended for its security fixes. Mealie gets up to 5 minutes for an import: videos go through AI, and Mealie 3.32 and later can enrich every import with AI.
+
 ### Recipe websites (optional)
 
 Run a [SearXNG](https://docs.searxng.org/) instance reachable from Home Assistant (for example the SearXNG Docker image or a Home Assistant app/add-on) and enter its URL, for example `http://<searxng-host>:8080`. SearXNG disables JSON output by default; enable it in `settings.yml`:
@@ -80,6 +82,7 @@ Enable YouTube Data API v3 in Google Cloud and enter an API key. YouTube search 
 
 - There is no universal view count for recipe websites. Ratings are only shown when the site publishes schema.org Recipe data.
 - Some websites block Mealie scraping; an import error leaves the source untouched.
+- Since Mealie 3.26, Mealie imports only from addresses on the public internet. A recipe site on your own network has to be allowed in Mealie's `HTTP_ALLOW_LIST` setting (host names or CIDRs).
 - No search provider credentials are bundled with this repository. YouTube search uses 100 units of the default 10,000 daily API quota per search.
 - Tested structurally; live search/import requires the user's API keys and Mealie instance.
 
