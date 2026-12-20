@@ -383,9 +383,27 @@ class MealieDiscoverPanel extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
+  // Home Assistant 2026.12 and later have ingress commands of their own, for
+  // everyone who may open the add-on's panel; its general Supervisor API is
+  // for administrators only. Older versions have only the general one.
+  async _supervisor(message, legacy) {
+    if (!this._legacyIngress) {
+      try {
+        return await this._hass.callWS(message);
+      } catch (error) {
+        if (!error || error.code !== "unknown_command") throw error;
+        this._legacyIngress = true;
+      }
+    }
+    return this._hass.callWS({ type: "supervisor/api", method: "post", ...legacy });
+  }
+
   // Same session the add-on panels use, so Mealie opens inside Home Assistant.
   async _ingressSession() {
-    const { session } = await this._hass.callWS({ type: "supervisor/api", endpoint: "/ingress/session", method: "post" });
+    const { session } = await this._supervisor(
+      { type: "supervisor/ingress/session", slug: this._mealiePanel.slug },
+      { endpoint: "/ingress/session" },
+    );
     document.cookie = `ingress_session=${session};path=/api/hassio_ingress/;SameSite=Strict${location.protocol === "https:" ? ";Secure" : ""}`;
     this._session = session;
   }
@@ -394,14 +412,17 @@ class MealieDiscoverPanel extends HTMLElement {
     try {
       await this._ingressSession();
     } catch (error) {
-      // Only administrators may open add-on sessions; fall back to a browser tab.
+      // Not allowed to open the add-on's panel; fall back to a browser tab.
       window.open(result.url, "_blank", "noopener");
       return;
     }
     clearInterval(this._keepAlive);
     this._keepAlive = setInterval(async () => {
       try {
-        await this._hass.callWS({ type: "supervisor/api", endpoint: "/ingress/validate_session", method: "post", data: { session: this._session } });
+        await this._supervisor(
+          { type: "supervisor/ingress/validate_session", session: this._session },
+          { endpoint: "/ingress/validate_session", data: { session: this._session } },
+        );
       } catch (error) {
         try { await this._ingressSession(); } catch (retryError) { /* shown by Mealie on next request */ }
       }

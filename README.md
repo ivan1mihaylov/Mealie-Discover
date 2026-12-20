@@ -30,9 +30,11 @@ Results carry a 🔥 popularity index from 0 to 100 that is comparable between v
 - **Quality, 30%:** for videos the like rate, where 4% counts as excellent; for recipe pages the average rating, pulled towards 3.5★ when there are few votes, so 5★ from 3 people does not beat 4.8★ from 1,200. Ratings on other scales are converted to five stars.
 - Results without views or ratings get no index rather than a made-up one and keep the search engine's order.
 
-## Install from HACS
+## Install from the Marketplace
 
-1. HACS → three-dot menu → **Custom repositories** → add `https://github.com/ivan1mihaylov/Mealie-Discover` as **Integration**.
+Since Home Assistant 2026.11, HACS is part of Home Assistant as the **Marketplace**. Home Assistant 2026.12.2 or later is recommended: earlier versions use a JSON library with critical security flaws.
+
+1. Settings → **Marketplace** → add `https://github.com/ivan1mihaylov/Mealie-Discover` as a custom repository of type **Integration**. Custom repositories need the Marketplace connected to GitHub. With HACS on an older Home Assistant: HACS → three-dot menu → **Custom repositories**, the same URL, **Integration**.
 2. Install Mealie Discover, then restart Home Assistant.
 3. Settings → Devices & services → Add integration → **Mealie Discover**.
 4. Supply the Mealie URL and a Mealie API token, plus at least one search provider below. Home Assistant checks the connection before saving.
@@ -44,7 +46,7 @@ To change the URLs, token or keys later: Settings → Devices & services → Mea
 
 ### Mealie connection
 
-Create a long-lived API token in your Mealie user profile. Enter a URL reachable **from Home Assistant Core**, for example `http://<mealie-host>:9000`. If Mealie is a Home Assistant app/add-on, use its internal address and port if it exposes one; its sidebar ingress URL may not be suitable for direct API access. If Mealie runs as a Home Assistant add-on with a sidebar panel, “Open recipe” shows the new recipe inside Home Assistant through the add-on's ingress, with a button to open the Mealie panel; this needs an administrator account. Otherwise the link opens the configured URL in a browser tab, so use a URL your browser can reach. Avoid putting the token in the URL.
+Create a long-lived API token in your Mealie user profile. Enter a URL reachable **from Home Assistant Core**, for example `http://<mealie-host>:9000`. If Mealie is a Home Assistant app/add-on, use its internal address and port if it exposes one; its sidebar ingress URL may not be suitable for direct API access. If Mealie runs as a Home Assistant add-on with a sidebar panel, “Open recipe” shows the new recipe inside Home Assistant through the add-on's ingress, with a button to open the Mealie panel. On Home Assistant 2026.12 and later this works for everyone who may open the Mealie panel; on older versions only for administrators. Otherwise the link opens the configured URL in a browser tab, so use a URL your browser can reach. Avoid putting the token in the URL.
 
 Mealie 3.33 or later is recommended for its security fixes. Mealie gets up to 5 minutes for an import: videos go through AI, and Mealie 3.32 and later can enrich every import with AI.
 
@@ -76,7 +78,7 @@ Enable YouTube Data API v3 in Google Cloud and enter an API key. YouTube search 
 
 ## Releases
 
-`manifest.json` carries the version. Update it, then run **Actions → Release** with the matching version. The workflow creates a `vX.Y.Z` GitHub Release for HACS. **Validate** runs HACS, hassfest, Python syntax and JavaScript syntax checks on pushes and pull requests.
+`manifest.json` carries the version. Update it, then run **Actions → Release** with the matching version. The workflow creates a `vX.Y.Z` GitHub Release for the Marketplace (HACS). **Validate** runs HACS, hassfest, Python syntax and JavaScript syntax checks on pushes and pull requests.
 
 ## Limitations
 
