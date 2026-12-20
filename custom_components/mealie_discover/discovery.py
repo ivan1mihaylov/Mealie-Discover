@@ -10,8 +10,9 @@ import json
 import logging
 import math
 import re
+import time
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from aiohttp import ClientError, ClientResponse, ClientSession
 
@@ -44,6 +45,18 @@ _CYRILLIC = re.compile(r"[\u0400-\u04FF]")
 _RECIPE_WORD = re.compile(r"рецепт|recipe", re.I)
 LANGUAGES = ("all", "bg", "en")
 _DURATION = re.compile(r"^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:[\d.]+S)?)?$", re.I)
+# A YouTube search costs 100 of the 10,000 units a key gets a day; the same
+# search within this many seconds is answered from memory.
+_YOUTUBE_TTL = 3600
+_YOUTUBE_CACHED = 50
+# How long the list of recipes already in Mealie is trusted.
+_KNOWN_TTL = 600
+_YOUTUBE_HOSTS = {"youtube.com", "youtu.be", "youtube-nocookie.com"}
+
+
+def _now() -> float:
+    """Seconds on a clock that only goes forward, for what is kept in memory."""
+    return time.monotonic()
 
 
 class DiscoveryError(Exception):
@@ -62,6 +75,11 @@ class RecipeDiscovery:
         self.config = config
         self.allowed: OrderedDict[str, str] = OrderedDict()
         self._group_slug: str | None = None
+        self._youtube_cache: OrderedDict[tuple[str, str], tuple[float, list[dict]]] = OrderedDict()
+        # The source address of every recipe in Mealie, as url_key → slug.
+        self._known: dict[str, str] | None = None
+        self._known_at = 0.0
+        self.known_error: str | None = None
 
     @property
     def providers(self) -> list[str]:
@@ -142,10 +160,13 @@ class RecipeDiscovery:
         if provider not in self.providers:
             raise DiscoveryError("Този източник не е настроен.")
         query = _recipe_query(query)
-        if provider == "youtube":
-            results = await self._youtube(query, language)
-        else:
-            results = await self._web(query, language)
+        searching = (
+            self._youtube_cached(query, language) if provider == "youtube" else self._web(query, language)
+        )
+        # Mealie's own recipes are read meanwhile, so knowing which results it
+        # already has costs no extra wait.
+        results, known = await asyncio.gather(searching, self._known_recipes())
+        await self._mark_known(results, known)
         # URL is never accepted for import unless it was returned by a provider.
         for item in results:
             self.allowed[item["url"]] = item["provider"]
@@ -241,6 +262,68 @@ class RecipeDiscovery:
             image = _image(recipe.get("image"))
             item["image"] = image if _public_https(image) else ""
 
+    async def _youtube_cached(self, query: str, language: str) -> list[dict]:
+        """The same YouTube search within the hour costs no quota."""
+        key = (query.casefold().strip(), language)
+        now = _now()
+        cached = self._youtube_cache.get(key)
+        if cached is not None and now - cached[0] < _YOUTUBE_TTL:
+            self._youtube_cache.move_to_end(key)
+            return [dict(item) for item in cached[1]]
+        results = await self._youtube(query, language)
+        self._youtube_cache[key] = (now, [dict(item) for item in results])
+        self._youtube_cache.move_to_end(key)
+        while len(self._youtube_cache) > _YOUTUBE_CACHED:
+            self._youtube_cache.popitem(last=False)
+        return results
+
+    async def _known_recipes(self) -> dict[str, str]:
+        """Where each recipe in Mealie came from, as url_key → slug.
+
+        Read from Mealie's recipe list at most every _KNOWN_TTL seconds. A
+        Mealie that cannot be asked leaves the last answer, or none.
+        """
+        now = _now()
+        if self._known is not None and now - self._known_at < _KNOWN_TTL:
+            return self._known
+        known: dict[str, str] = {}
+        page = 1
+        try:
+            while True:
+                body = await self._mealie(
+                    "GET", f"/api/recipes?page={page}&perPage=100&orderBy=name&orderDirection=asc", timeout=10
+                )
+                rows = body.get("items") if isinstance(body, dict) else None
+                for row in rows or []:
+                    if isinstance(row, dict) and row.get("orgURL") and row.get("slug"):
+                        known[url_key(row["orgURL"])] = row["slug"]
+                pages = (body.get("total_pages") or body.get("totalPages") or 1) if isinstance(body, dict) else 1
+                if page >= pages or not rows:
+                    break
+                page += 1
+        except (TimeoutError, ClientError, ValueError) as exc:
+            self.known_error = str(exc) or type(exc).__name__
+            _LOGGER.debug("Recipes already in Mealie not read: %s", exc)
+            self._known_at = now
+            return self._known or {}
+        self._known, self._known_at, self.known_error = known, now, None
+        return known
+
+    async def _mark_known(self, results: list[dict], known: dict[str, str]) -> None:
+        """Say which results are recipes Mealie already has, and where."""
+        group = await self._group() if any(url_key(item["url"]) in known for item in results) else None
+        for item in results:
+            slug = known.get(url_key(item["url"]))
+            item["in_mealie"] = self._recipe_link(slug, group) if slug else None
+
+    def _recipe_link(self, slug: str, group: str | None) -> dict[str, str]:
+        path = f"/g/{quote(group or 'home', safe='')}/r/{quote(slug, safe='')}"
+        return {"url": self._mealie_url + path, "path": path}
+
+    def _remember_import(self, url: str, slug: str) -> None:
+        if self._known is not None:
+            self._known[url_key(url)] = slug
+
     async def _youtube(self, query: str, language: str) -> list[dict]:
         key = self.config[CONF_YOUTUBE_KEY]
         params = {
@@ -321,6 +404,7 @@ class RecipeDiscovery:
         if not isinstance(slug, str) or not slug:
             raise DiscoveryError("Mealie не върна адрес на новата рецепта.")
         self.allowed.pop(url, None)
+        self._remember_import(url, slug)
         linked, total = await self._link_ingredients(slug)
         path = f"/g/{quote(await self._group(), safe='')}/r/{quote(slug, safe='')}"
         return {"url": self._mealie_url + path, "path": path, "linked": linked, "total": total}
@@ -352,6 +436,7 @@ class RecipeDiscovery:
         # Only the slug is taken from the add-on: its URL depends on its own MEALIE_URL
         # setting (a trailing slash gives "//g/..."), so the path is built like other imports.
         slug = unquote(urlsplit(link).path.rstrip("/").rsplit("/", 1)[-1])
+        self._remember_import(url.strip(), slug)
         linked, total = await self._link_ingredients(slug)
         path = f"/g/{quote(await self._group(), safe='')}/r/{quote(slug, safe='')}"
         return {"url": self._mealie_url + path, "path": path, "linked": linked, "total": total}
@@ -482,6 +567,35 @@ def _linked_ingredient(item: dict, text: str, parsed: Any) -> dict:
         "display": "",
         "originalText": text,
     }
+
+
+def url_key(url: str) -> str:
+    """The part of an address that says which page it is.
+
+    http or https, "www." or "m.", a trailing slash, tracking parameters and
+    the fragment make no difference; a YouTube video is its id, however the
+    link is spelled (watch?v=, youtu.be/, shorts/, embed/).
+    """
+    parts = urlsplit(str(url).strip())
+    host = (parts.hostname or "").lower()
+    for prefix in ("www.", "m.", "music."):
+        if host.startswith(prefix):
+            host = host[len(prefix):]
+    path = parts.path.rstrip("/")
+    if host in _YOUTUBE_HOSTS:
+        video = parse_qs(parts.query).get("v", [None])[0]
+        if not video and host == "youtu.be":
+            video = path.lstrip("/").split("/", 1)[0]
+        if not video:
+            match = re.match(r"^/(?:shorts|embed|live)/([^/?#]+)", path)
+            video = match.group(1) if match else None
+        if video:
+            return f"youtube:{video}"
+    query = "&".join(
+        part for part in sorted(parts.query.split("&"))
+        if part and not part.lower().startswith(("utm_", "fbclid", "gclid"))
+    )
+    return f"{host}{path}" + (f"?{query}" if query else "")
 
 
 def _recipe_query(query: str) -> str:
