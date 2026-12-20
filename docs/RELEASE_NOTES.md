@@ -1,4 +1,4 @@
-- **Popularity index (🔥 0–100)** for both videos and recipe pages, and results are sorted by it. 70% is reach (views, or visits estimated from the number of ratings, on a log scale) and 30% is quality (like rate, or the average rating adjusted for the number of votes). Tap the badge to see what it is based on. Results without data get no index.
-- **Video length** is shown on YouTube results.
-- Ratings on scales other than five stars are converted to five stars.
-- Switching between Sites and YouTube keeps the search text; only the link field keeps its own.
+- **More time for imports.** Mealie now gets up to 5 minutes to import a URL instead of 90 seconds. Mealie 3.32 and later can enrich every import with AI, and video imports always go through AI, so an import can take longer than before. When even that runs out, the message says the recipe may still appear in Mealie, rather than that Mealie is unreachable.
+- **README:** Mealie 3.33 or later is recommended for its security fixes, and a recipe site on your own network needs Mealie's `HTTP_ALLOW_LIST` setting (Mealie 3.26 and later).
+- **Recipes open inside Home Assistant for more people.** Home Assistant 2026.12 limited its general Supervisor API to administrators, and gave ingress its own commands. "Open recipe" now uses those, so everyone who may open the Mealie add-on's panel sees the recipe inside Home Assistant; others get a browser tab, as before. Older Home Assistant versions keep using the general API.
+- **README:** installing from the Marketplace, which replaced HACS in Home Assistant 2026.11, and Home Assistant 2026.12.2 or later is recommended for its security fix.
